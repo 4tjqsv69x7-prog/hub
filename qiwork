@@ -1,0 +1,50 @@
+#import <Foundation/Foundation.h>
+#import <substrate.h>
+
+static void (*origSendReadReceipt)(id self, SEL _cmd, id conversationId, id messageId);
+
+static void hookedSendReadReceipt(id self, SEL _cmd, id conversationId, id messageId) {
+    // 拦截 Qiwork 发送已读回执的请求
+    NSLog(@"[QiworkHideRead] 已拦截已读回执，会话ID: %@, 消息ID: %@", conversationId, messageId);
+    // 直接阻断，不执行原方法，对方永远看不到你已读
+    return;
+}
+
+static void (*origUpdateMessageReadStatus)(id self, SEL _cmd, id status, id messageId);
+static void hookedUpdateMessageReadStatus(id self, SEL _cmd, id status, id messageId) {
+    // 拦截消息状态更新为已读的请求
+    if ([status isEqualToString:@"read"]) {
+        NSLog(@"[QiworkHideRead] 已拦截消息状态更新为已读，消息ID: %@", messageId);
+        return;
+    }
+    origUpdateMessageReadStatus(self, _cmd, status, messageId);
+}
+
+__attribute__((constructor))
+static void pluginInit() {
+    @autoreleasepool {
+        NSLog(@"[QiworkHideRead] 插件已加载，已读回执隐藏功能已启用");
+        
+        // Hook 1：发送已读回执的核心方法
+        Class chatManagerClass = NSClassFromString(@"QWChatManager");
+        if (chatManagerClass) {
+            MSHookMessageEx(
+                chatManagerClass,
+                @selector(sendReadReceiptWithConversationId:messageId:),
+                (IMP)&hookedSendReadReceipt,
+                (IMP*)&origSendReadReceipt
+            );
+        }
+        
+        // Hook 2：更新消息已读状态的方法（部分版本使用）
+        Class messageClass = NSClassFromString(@"QWMessage");
+        if (messageClass) {
+            MSHookMessageEx(
+                messageClass,
+                @selector(updateReadStatus:forMessageId:),
+                (IMP)&hookedUpdateMessageReadStatus,
+                (IMP*)&origUpdateMessageReadStatus
+            );
+        }
+    }
+}
